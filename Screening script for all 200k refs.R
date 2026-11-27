@@ -2,23 +2,26 @@ library(AIscreenR)
 library(tidyverse)
 library(future)
 library(furrr)
+library(tictoc)
+library(arrow)
 
-dat_185k <- readRDS("all studies data/long_term_190_dat_minus_irrelevant_protocol.RDS")
+#dat_185k <- readRDS("all studies data/long_term_190_dat_minus_irrelevant_protocol.RDS")
+#
+#ris_file_names <- list.files(path = "all studies data/", pattern = "*.txt", full.names = TRUE)
+#
+#dat_21k <- 
+#  map(
+#    ris_file_names,
+#    ~ read_ris_to_dataframe(.x) 
+#  ) |> 
+#  list_rbind()
+#  
+#long_term_all_dat <- bind_rows(dat_185k, dat_21k)
+#saveRDS(long_term_all_dat, "all studies data/long_term_200k_dat.RDS")
 
-ris_file_names <- list.files(path = "all studies data/", pattern = "*.txt", full.names = TRUE)
+long_term_all_dat <- readRDS("all studies data/long_term_200k_dat.RDS")
 
-dat_21k <- 
-  map(
-    ris_file_names,
-    ~ read_ris_to_dataframe(.x) 
-  ) |> 
-  list_rbind()
-  
-long_term_all_dat <- bind_rows(dat_185k, dat_21k)
-saveRDS(long_term_all_dat, "all studies data/long_term_200k_dat.RDS")
-
-
-prompt_final <- "
+prompt <- "
 You are screening records to identify reports potentially belonging to randomized controlled trials of childhood interventions that measured cognitive and/or social-emotional skills at the end of the intervention and subsequently assessed outcomes in adulthood.
 
 Classify each record as INCLUDE or EXCLUDE according to the criteria below. The purpose of title-and-abstract screening is to achieve very high recall. Therefore, classify a record as INCLUDE whenever eligibility is plausible or information is missing, incomplete, or unclear. This includes studies for which it is unclear whether participants or other units were randomly assigned. Classify a record as EXCLUDE only when the available information clearly demonstrates that it is ineligible. Studies explicitly described as quasi-experimental, natural experiments, or otherwise nonrandomized should be classified as EXCLUDE.
@@ -78,8 +81,14 @@ Classify the record as EXCLUDE only if it is clear that the trial did not measur
 
 The trial reported, or the record may concern, quantitative intervention outcomes measured when participants:
 
-* were 18 years of age or older; or
-* had completed or progressed beyond grade 12, high school, or equivalent upper-secondary education, even if their exact age is not reported.
+* were 18 years of age or older;
+* were in grade 12 or the equivalent final year of upper-secondary education;
+* were assessed at the end of grade 12, high school, or equivalent upper-secondary education; or
+* had completed or progressed beyond grade 12, high school, or equivalent upper-secondary education.
+
+Importantly, being enrolled in grade 12 or upper-secondary education does not necessarily mean that participants were younger than 18. In many countries, including Denmark, students commonly turn 18 before or during their final year of upper-secondary education. Therefore, outcomes measured in grade 12 or the equivalent may represent adult outcomes.
+
+If a record states that outcomes were measured in grade 12, high school, or the final year of upper-secondary education but does not report participants’ exact ages or the precise timing within the school year, classify it as INCLUDE. Do not assume that participants were younger than 18 based only on their grade or continued school enrollment.
 
 Any outcome measured in adulthood is eligible, including, but not limited to:
 
@@ -96,7 +105,7 @@ Any outcome measured in adulthood is eligible, including, but not limited to:
 
 Adult outcomes may be based on participant assessments, surveys, administrative records, registers, or other quantitative data sources.
 
-Classify the record as EXCLUDE if it is clear that all reported follow-up outcomes were measured before age 18 and no outcomes were measured after grade 12 or the equivalent. If participants’ exact age or educational stage at follow-up is unclear, classify the record as INCLUDE.
+Classify the record as EXCLUDE on the basis of follow-up age only if it is clear that all reported follow-up outcomes were measured when participants were younger than 18 and before the end of grade 12, high school, or equivalent upper-secondary education. If participants’ exact age, educational stage, or timing of measurement within grade 12 or the final school year is unclear, classify the record as INCLUDE.
 
 Additional decision rules
 
@@ -108,6 +117,7 @@ Additional decision rules
 * Classify reviews, commentaries, editorials, study protocols, and prospective analysis plans as EXCLUDE unless they also report original quantitative results from an eligible trial.
 * Do not exclude a record merely because the abstract provides limited information.
 * Do not make an exclusion based only on assumptions about participants’ ages, school levels, study design, or outcomes.
+* If it is entirely obvious that the record does not mention any adult outcomes, classify it as EXCLUDE.
 
 Final classification
 
@@ -118,4 +128,210 @@ Return EXCLUDE only if the record clearly fails at least one criterion.
 Provide only one classification: INCLUDE or EXCLUDE.
 "
 
-dat1 <- 
+dat1 <- long_term_all_dat[1:50000, ]
+dat2 <- long_term_all_dat[50001:100000, ]
+dat3 <- long_term_all_dat[100001:150000, ]  
+dat4 <- long_term_all_dat[150001:nrow(long_term_all_dat), ]
+
+plan(multisession, workers = availableCores() - 1)
+
+res_dat1 <-
+  AIscreenR::tabscreen_gpt(
+    data = dat1,
+    studyid = eppi_id,
+    prompt = prompt,
+    title = title,
+    abstract = abstract,
+    model = "gpt-5.1",
+    overinclusive = FALSE,
+    decision_description = FALSE,
+    force = TRUE
+  )
+
+plan(sequential)
+
+save(res_dat1, file = "all studies data/res_dat1.RData")
+saveRDS(res_dat1, "all studies data/res_dat1.RDS")
+
+tic()
+plan(multisession, workers = availableCores() - 1)
+res_dat2 <-
+  AIscreenR::tabscreen_gpt(
+    data = dat2,
+    studyid = eppi_id,
+    prompt = prompt,
+    title = title,
+    abstract = abstract,
+    model = "gpt-5.1",
+    overinclusive = FALSE,
+    decision_description = FALSE,
+    force = TRUE
+  )
+plan(sequential)
+
+save(res_dat2, file = "all studies data/res_dat2.RData")
+saveRDS(res_dat2, "all studies data/res_dat2.RDS")
+toc()
+
+
+plan(multisession, workers = availableCores() - 1)
+res_dat3 <-
+  AIscreenR::tabscreen_gpt(
+    data = dat3,
+    studyid = eppi_id,
+    prompt = prompt,
+    title = title,
+    abstract = abstract,
+    model = "gpt-5.1",
+    overinclusive = FALSE,
+    decision_description = FALSE,
+    force = TRUE
+  )
+plan(sequential)
+
+save(res_dat3, file = "all studies data/res_dat3.RData")
+saveRDS(res_dat3, "all studies data/res_dat3.RDS")
+
+
+plan(multisession, workers = availableCores() - 1)
+res_dat4 <-
+  AIscreenR::tabscreen_gpt(
+    data = dat4,
+    studyid = eppi_id,
+    prompt = prompt,
+    title = title,
+    abstract = abstract,
+    model = "gpt-5.1",
+    overinclusive = FALSE,
+    decision_description = FALSE,
+    force = TRUE
+  )
+plan(sequential)
+
+#plan(multisession, workers = availableCores() - 1)
+#res_dat4 <- res_dat4 |> 
+#  screen_errors()
+#plan(sequential)
+
+save(res_dat4, file = "all studies data/res_dat4.RData")
+saveRDS(res_dat4, "all studies data/res_dat4.RDS")
+
+answer_dat4 <- 
+  res_dat4$answer_dat |> 
+  filter_out(is.na(decision_binary))
+
+ids_to_rescreen <- 
+  res_dat4$answer_dat |> 
+  filter(is.na(decision_binary)) |> 
+  pull(eppi_id)
+
+dat4_rescreen <- 
+  dat4 |> 
+  filter(eppi_id %in% ids_to_rescreen)
+
+res_dat4_rescreened <-
+  AIscreenR::tabscreen_gpt(
+    data = dat4_rescreen,
+    studyid = eppi_id,
+    prompt = prompt,
+    title = title,
+    abstract = abstract,
+    model = "gpt-5.1",
+    overinclusive = FALSE,
+    decision_description = FALSE,
+    force = TRUE
+  )
+
+rescreened_study_dat <- 
+  res_dat4_rescreened$answer_dat 
+
+dat4_all <- 
+  bind_rows(answer_dat4, rescreened_study_dat)
+
+load("all studies data/res_dat1.RData")
+load("all studies data/res_dat2.RData")
+load("all studies data/res_dat3.RData")
+load("all studies data/res_dat4.RData")
+
+adulthood_res_1_to_3 <- 
+  map(
+  list(res_dat1, res_dat2, res_dat3), ~ {
+  .x$answer_dat 
+  }
+  ) |>
+  list_rbind() 
+  
+adulthood_res_all <- 
+  bind_rows(adulthood_res_1_to_3, dat4_all)
+
+saveRDS(adulthood_res_all, "adulthood_res_all.RDS")
+
+included_studies_dat_with_abstract <- 
+  adulthood_res_all |> 
+  filter(decision_binary == 1) |> 
+  filter_out(abstract == "No information") |> 
+  mutate(
+    human_code = 0
+  )
+
+included_studies_dat_with_title_only <- 
+  adulthood_res_all |> 
+  filter(decision_binary == 1) |> 
+  filter(abstract == "No information") |> 
+  mutate(
+    human_code = 0
+  )
+
+save(included_studies_dat_with_abstract, included_studies_dat_with_title_only, file = "all studies data/included_studies_dat.RData")
+
+### Working with included studies
+
+
+## Creating ris-files
+
+included_studies_with_abstract_for_ris_save <- 
+  long_term_all_dat |>
+  filter(eppi_id %in% included_studies_dat_with_abstract$eppi_id)
+
+save_dataframe_to_ris(included_studies_with_abstract_for_ris_save, "included_studies_with_abstract.ris")
+
+included_studies_with_title_only_for_ris_save <- 
+  long_term_all_dat |>
+  filter(eppi_id %in% included_studies_dat_with_title_only$eppi_id)
+
+save_dataframe_to_ris(included_studies_with_title_only_for_ris_save, "included_studies_with_title_only.ris")
+
+# Load included studies
+load("all studies data/included_studies_dat.RData")
+
+all_included <- bind_rows(included_studies_dat_with_abstract, included_studies_dat_with_title_only)
+
+included_ids_1_400 <- 
+  all_included |> 
+  slice(1:400) |> 
+  pull(eppi_id) |> 
+  paste(collapse = ", ")
+
+
+included_ids_401_800 <- 
+  all_included |> 
+  slice(401:800) |> 
+  pull(eppi_id) |> 
+  paste(collapse = ", ")
+
+included_ids_801_1200 <- 
+  all_included |> 
+  slice(801:1200) |> 
+  pull(eppi_id) |> 
+  paste(collapse = ", ")
+
+included_ids_1201_1418 <- 
+  all_included |> 
+  slice(1201:1418) |> 
+  pull(eppi_id) |> 
+  paste(collapse = ", ")
+
+## Creating reports 
+
+
+## Creating excel files 
