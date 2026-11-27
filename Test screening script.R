@@ -618,9 +618,9 @@ AIscreenR::report(
   gpt_answer = detailed_description,
   human_code = human_code,
   final_decision_gpt_num = decision_binary,
-  file = "test_report_third_second_round",
+  file = "test_report_third_round",
   format = "docx",
-  document_title = "Testing prompt screening (second round)",
+  document_title = "Testing prompt screening (third round)",
   open = TRUE,
   directory = getwd()
 )
